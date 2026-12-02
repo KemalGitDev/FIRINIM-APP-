@@ -1,0 +1,19 @@
+{
+  "name": "Fırınım - Mutfak & Sipariş Takibi",
+  "short_name": "Fırınım",
+  "description": "Ev yapımı fırın ürünleri için sade sipariş, kiler ve kasa takip uygulaması.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FDF8F3",
+  "theme_color": "#9A3412",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'><rect width='512' height='512' rx='110' fill='%239A3412'/><text x='50%25' y='56%25' dominant-baseline='middle' text-anchor='middle' font-size='270'>🥐</text></svg>",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
