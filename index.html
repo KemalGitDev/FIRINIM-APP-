@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#1C1917" />
+  <meta name="theme-color" content="#FAF6F0" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Fırınım" />
   <link rel="manifest" href="./manifest.json" />
   <title>Fırınım — Mutfak & Sipariş</title>
@@ -250,9 +250,8 @@
     }
 
     .topbar {
-      padding: calc(13px + env(safe-area-inset-top)) 14px 11px;
-      background: rgba(250, 246, 240, 0.92);
-      backdrop-filter: blur(10px);
+      padding: calc(12px + env(safe-area-inset-top)) 14px 11px;
+      background: var(--bg);
       border-bottom: 1px solid var(--border);
       display: flex;
       align-items: center;
@@ -902,69 +901,9 @@ function getDefaultState() {
       appsScriptUrl: "",
       geminiApiKey: ""
     },
-    ingredients: [
-      { id: "ing_un", name: "Böreklik Un", category: "Kuru Gıda", baseUnit: "gr", price: 32, stock: 4500, minStock: 2000 },
-      { id: "ing_tereyag", name: "Tereyağı", category: "Süt & Kahvaltılık", baseUnit: "gr", price: 420, stock: 1200, minStock: 1000 },
-      { id: "ing_peynir", name: "Beyaz Peynir", category: "Süt & Kahvaltılık", baseUnit: "gr", price: 240, stock: 800, minStock: 1000 },
-      { id: "ing_yumurta", name: "Yumurta", category: "Süt & Kahvaltılık", baseUnit: "adet", price: 6.5, stock: 24, minStock: 15 },
-      { id: "ing_seker", name: "Toz Şeker", category: "Kuru Gıda", baseUnit: "gr", price: 42, stock: 2500, minStock: 1000 },
-      { id: "ing_ceviz", name: "Ceviz İçi", category: "Kuruyemiş & Tatlı", baseUnit: "gr", price: 380, stock: 600, minStock: 500 },
-      { id: "ing_sut", name: "Süt", category: "Süt & Kahvaltılık", baseUnit: "gr", price: 38, stock: 2000, minStock: 1000 }
-    ],
-    recipes: [
-      {
-        id: "rec_suboregi",
-        name: "Ev Yapımı Su Böreği",
-        category: "Tuzlu",
-        saleUnit: "Tepsi",
-        salePrice: 550,
-        items: [
-          { ingId: "ing_un", qty: 750, unit: "gr" },
-          { ingId: "ing_yumurta", qty: 6, unit: "adet" },
-          { ingId: "ing_tereyag", qty: 200, unit: "gr" },
-          { ingId: "ing_peynir", qty: 500, unit: "gr" }
-        ]
-      },
-      {
-        id: "rec_baklava",
-        name: "Cevizli Ev Baklavası",
-        category: "Tatlı",
-        saleUnit: "kg",
-        salePrice: 680,
-        items: [
-          { ingId: "ing_un", qty: 400, unit: "gr" },
-          { ingId: "ing_tereyag", qty: 250, unit: "gr" },
-          { ingId: "ing_ceviz", qty: 300, unit: "gr" },
-          { ingId: "ing_seker", qty: 500, unit: "gr" }
-        ]
-      },
-      {
-        id: "rec_pogaca",
-        name: "Dereotlu Poğaça",
-        category: "Tuzlu",
-        saleUnit: "Adet",
-        salePrice: 25,
-        items: [
-          { ingId: "ing_un", qty: 50, unit: "gr" },
-          { ingId: "ing_tereyag", qty: 15, unit: "gr" },
-          { ingId: "ing_peynir", qty: 20, unit: "gr" }
-        ]
-      }
-    ],
-    orders: [
-      {
-        id: "ord_demo1",
-        date: addDaysISO(1),
-        customer: "Ayşe Hanım (Örnek)",
-        items: [{ recipeId: "rec_suboregi", name: "Ev Yapımı Su Böreği", qty: 1, unit: "Tepsi", unitPrice: 550 }],
-        total: 550,
-        discount: 0,
-        finalTotal: 550,
-        note: "Üzeri bol kızarmış olsun",
-        delivered: false,
-        paymentStatus: "Ödenmedi"
-      }
-    ],
+    ingredients: [],
+    recipes: [],
+    orders: [],
     movements: [],
     receipts: []
   };
@@ -1026,19 +965,39 @@ async function loadState() {
   let loaded = null;
   if (db) {
     try {
-      const row = await db.kv.get("app_state");
+      const row = await db.kv.get("app_state_v3");
       if (row && row.value) loaded = row.value;
     } catch (e) {}
   }
   if (!loaded) {
     try {
-      const raw = localStorage.getItem("firinim_state_v2");
+      const raw = localStorage.getItem("firinim_state_v3");
       if (raw) loaded = JSON.parse(raw);
     } catch (e) {}
   }
-  if (loaded && loaded.recipes) {
+  if (loaded && Array.isArray(loaded.recipes)) {
     state = migrateLoadedState(Object.assign(getDefaultState(), loaded));
     state.settings = Object.assign(getDefaultState().settings, loaded.settings || {});
+  } else {
+    // First run on v3: start completely clean, but preserve API key / cloud URL from v2 if present
+    let prevSettings = null;
+    if (db) {
+      try {
+        const oldRow = await db.kv.get("app_state");
+        if (oldRow && oldRow.value && oldRow.value.settings) prevSettings = oldRow.value.settings;
+      } catch (e) {}
+    }
+    if (!prevSettings) {
+      try {
+        const oldRaw = localStorage.getItem("firinim_state_v2");
+        if (oldRaw) prevSettings = JSON.parse(oldRaw).settings;
+      } catch (e) {}
+    }
+    state = getDefaultState();
+    if (prevSettings) {
+      state.settings = Object.assign(state.settings, prevSettings);
+    }
+    await saveState(true);
   }
   document.getElementById("todayPill").textContent = formatShortDate(todayISO());
   render();
@@ -1049,9 +1008,9 @@ async function loadState() {
 
 async function saveState(skipCloud) {
   state.updatedAt = Date.now();
-  try { localStorage.setItem("firinim_state_v2", JSON.stringify(state)); } catch (e) {}
+  try { localStorage.setItem("firinim_state_v3", JSON.stringify(state)); } catch (e) {}
   if (db) {
-    try { await db.kv.put({ key: "app_state", value: state }); } catch (e) {}
+    try { await db.kv.put({ key: "app_state_v3", value: state }); } catch (e) {}
   }
   if (!skipCloud && state.settings.appsScriptUrl) {
     clearTimeout(window._cloudPushTimer);
@@ -2215,7 +2174,7 @@ function openNewIngredientModal() {
       <h2 class="card-title"><i data-lucide="plus-circle"></i> Yeni Malzeme</h2>
       <button class="btn btn-ghost btn-sm" onclick="closeModal()">Kapat</button>
     </div>
-    <input type="text" id="newIngName" placeholder="Malzeme adı (örn: Kakao)" class="mb-8" />
+    <input type="text" id="newIngName" placeholder="Malzeme adı (örn: Tereyağı, Un)" class="mb-8" />
     <label class="small muted">Kategori</label>
     <select id="newIngCat" class="mb-8">
       ${PANTRY_CATEGORIES.map(c => `<option value="${c}" ${c===defaultCat?'selected':''}>${c}</option>`).join("")}
@@ -2226,7 +2185,13 @@ function openNewIngredientModal() {
       <option value="adet">Adet</option>
     </select>
     <label class="small muted">Birim Fiyatı (1 kg veya 1 adet - ₺)</label>
-    <input type="number" id="newIngPrice" placeholder="Örn: 180" class="mb-8" />
+    <div class="row mb-6">
+      <input type="number" id="newIngPrice" placeholder="Örn: 180" style="flex:1;" />
+      <button type="button" id="fetchPriceBtnNew" class="btn btn-soft btn-sm" onclick="fetchIngredientPriceFromWeb('newIngName','newIngUnit','newIngPrice','priceInfoNew','fetchPriceBtnNew')">
+        <i data-lucide="globe"></i> İnternetten Bul
+      </button>
+    </div>
+    <div id="priceInfoNew" class="small muted mb-8" style="display:none;"></div>
     <label class="small muted">Mevcut Stok (gr veya adet)</label>
     <input type="number" id="newIngStock" value="1000" class="mb-10" />
     <button class="btn btn-primary btn-block" onclick="saveNewIngredient()"><i data-lucide="check"></i> Ekle</button>
@@ -2261,7 +2226,13 @@ function openEditIngredientModal(ingId) {
       ${PANTRY_CATEGORIES.map(c => `<option value="${c}" ${c===cat?'selected':''}>${c}</option>`).join("")}
     </select>
     <label class="small muted">Fiyat (1 ${ing.baseUnit==='adet'?'adet':'kg'} için ₺)</label>
-    <input type="number" id="editIngPrice" value="${ing.price}" class="mb-8" />
+    <div class="row mb-6">
+      <input type="number" id="editIngPrice" value="${ing.price}" style="flex:1;" />
+      <button type="button" id="fetchPriceBtnEdit" class="btn btn-soft btn-sm" onclick="fetchIngredientPriceFromWeb(null,'${ing.baseUnit}','editIngPrice','priceInfoEdit','fetchPriceBtnEdit','${esc(ing.name)}')">
+        <i data-lucide="globe"></i> Güncelle
+      </button>
+    </div>
+    <div id="priceInfoEdit" class="small muted mb-8" style="display:none;"></div>
     <label class="small muted">Mevcut Stok (${ing.baseUnit})</label>
     <input type="number" id="editIngStock" value="${ing.stock}" class="mb-8" />
     <label class="small muted">Kritik Uyarı Sınırı (${ing.baseUnit})</label>
@@ -2281,6 +2252,80 @@ function saveEditIngredient(ingId) {
   closeModal();
   showToast("Güncellendi");
   render();
+}
+
+
+/* ==================== AUTOMATIC INTERNET PRICE LOOKUP (GEMINI + GOOGLE SEARCH) ==================== */
+async function fetchIngredientPriceFromWeb(nameInputId, unitOrId, priceInputId, infoId, btnId, fixedName) {
+  const name = fixedName || (document.getElementById(nameInputId)?.value || "").trim();
+  if (!name) return showToast("Önce malzeme adını yazın");
+
+  const unitEl = document.getElementById(unitOrId);
+  const baseUnit = unitEl ? unitEl.value : unitOrId;
+  const unitLabel = baseUnit === "adet" ? "1 adet" : "1 kg";
+
+  const apiKey = (state.settings.geminiApiKey || "").trim();
+  if (!apiKey) {
+    return showToast("Otomatik fiyat için Yönetici Panelinden ücretsiz anahtarı girin");
+  }
+
+  const btn = document.getElementById(btnId);
+  const info = document.getElementById(infoId);
+  if (btn) btn.disabled = true;
+  if (info) { info.style.display = "block"; info.textContent = "Güncel market fiyatları aranıyor..."; }
+
+  try {
+    const prompt = `Türkiye'deki güncel (2026) zincir marketlerde (BİM, A101, ŞOK, Migros) "${name}" ürününün ${unitLabel} ortalama satış fiyatı kaç TL'dir?
+Sadece şu formatta kısa JSON döndür, başka açıklama yazma:
+{"price": 125, "note": "BİM/Migros güncel ortalama"}`;
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        tools: [{ google_search: {} }]
+      })
+    });
+
+    if (!res.ok) throw new Error("Bağlantı hatası (" + res.status + ")");
+    const json = await res.json();
+    const parts = json?.candidates?.[0]?.content?.parts || [];
+    const rawText = parts.map(p => p.text || "").join("\n").trim();
+
+    let priceVal = 0;
+    let noteText = "";
+    const jsonMatch = rawText.match(/\{[\s\S]*?\}/);
+    if (jsonMatch) {
+      try {
+        const parsed = JSON.parse(jsonMatch[0]);
+        priceVal = Number(parsed.price) || 0;
+        noteText = parsed.note || "";
+      } catch (e) {}
+    }
+    if (!priceVal) {
+      const numMatch = rawText.match(/(\d+(?:[.,]\d+)?)/);
+      if (numMatch) priceVal = parseFloat(numMatch[1].replace(",", "."));
+    }
+
+    if (priceVal > 0) {
+      const priceInput = document.getElementById(priceInputId);
+      if (priceInput) priceInput.value = Math.round(priceVal * 10) / 10;
+      if (info) {
+        info.style.display = "block";
+        info.textContent = `Bulunan fiyat: ~${Math.round(priceVal)} ₺ / ${baseUnit === "adet" ? "adet" : "kg"}${noteText ? " (" + noteText + ")" : ""}`;
+      }
+      showToast("Güncel fiyat otomatik dolduruldu!");
+    } else {
+      throw new Error("Fiyat okunamadı");
+    }
+  } catch (err) {
+    if (info) { info.style.display = "block"; info.textContent = "Fiyat çekilemedi, elle girebilirsiniz."; }
+    showToast("İnternetten fiyat alınamadı");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function openTransferModal() {
@@ -2811,6 +2856,12 @@ function openAdminPanel() {
       <input type="number" id="admLimit" value="${state.settings.dailyTrayLimit}" class="mb-10" />
       <button class="btn btn-primary btn-block" onclick="saveAdminSettings()"><i data-lucide="check"></i> Ayarları Kaydet</button>
     </div>
+
+    <div class="card">
+      <div class="card-head"><h3 class="card-title"><i data-lucide="trash-2"></i> Verileri Sıfırla</h3></div>
+      <div class="small muted mb-8">Tüm sipariş, tarif, kiler ve kasa kayıtlarını siler (API anahtarınız ve ayarlarınız korunur).</div>
+      <button class="btn btn-red btn-block" onclick="resetAllBusinessData()"><i data-lucide="rotate-ccw"></i> Tüm Verileri Temizle</button>
+    </div>
   `);
 
   setTimeout(() => {
@@ -2830,6 +2881,17 @@ function openAdminPanel() {
       });
     }
   }, 60);
+}
+
+function resetAllBusinessData() {
+  if (!confirm("Tüm tarif, kiler, sipariş ve kasa kayıtları silinecek. Emin misiniz?")) return;
+  const savedSettings = Object.assign({}, state.settings);
+  state = getDefaultState();
+  state.settings = savedSettings;
+  saveState();
+  closeModal();
+  render();
+  showToast("Tüm veriler sıfırlandı");
 }
 
 function saveAdminSettings() {
