@@ -672,6 +672,36 @@
       margin: 0 auto 12px;
     }
 
+    
+    /* Capacity bar */
+    .cap-bar-wrap {
+      background: var(--surface-soft);
+      border-radius: 99px;
+      height: 7px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .cap-bar-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, var(--primary), var(--primary-strong));
+      transition: width 0.25s ease;
+    }
+    .cap-bar-fill.over { background: var(--red); }
+
+    .live-cost-box {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
     /* Toast */
     #toast {
       position: absolute;
@@ -731,6 +761,9 @@
       </button>
       <button class="rail-btn" data-tab="pantry" onclick="switchTab('pantry')" title="Kiler & Stok">
         <i data-lucide="package"></i><span class="rail-label">Kiler & Stok</span>
+      </button>
+      <button class="rail-btn" data-tab="ready" onclick="switchTab('ready')" title="Hazır Dolap">
+        <i data-lucide="snowflake"></i><span class="rail-label">Hazır Dolap</span>
       </button>
     </nav>
 
@@ -902,6 +935,7 @@ function getDefaultState() {
       geminiApiKey: ""
     },
     ingredients: [],
+    readyStock: [],
     recipes: [],
     orders: [],
     movements: [],
@@ -922,11 +956,13 @@ let selectedDate = todayISO();
 let calYear = new Date().getFullYear();
 let calMonth = new Date().getMonth();
 let orderDraft = { date: todayISO(), customer: "", note: "", items: [] };
-let searchQueries = { orderProd: "", recipe: "", pantry: "" };
+let searchQueries = { orderProd: "", recipe: "", pantry: "", ready: "" };
 
 /* Filter States */
 let recipeCategoryFilter = "Tümü";
+let orderStatusFilter = "pending"; // pending | delivered | all
 let pantryFilter = "Tümü"; // Tümü | Eksikler | Kuru Gıda | Süt & Kahvaltılık | Kuruyemiş & Tatlı | Diğer
+let readyFilter = "Tümü"; // Tümü | Buzluk | Buzdolabı | Tezgah | Pişmiş | Çiğ
 let regFilter = {
   period: "month",
   startDate: startOfMonthISO(),
@@ -943,10 +979,18 @@ const TAB_TITLES = {
   kitchen: "Mutfak",
   register: "Tezgah & Kasa",
   recipes: "Tariflerim",
-  pantry: "Kiler & Stok"
+  pantry: "Kiler & Stok",
+  ready: "Hazır Dolap"
 };
 
 function migrateLoadedState(s) {
+  if (!Array.isArray(s.readyStock)) s.readyStock = [];
+  s.readyStock.forEach(item => {
+    if (!item.location) item.location = "Buzluk";
+    if (!item.status) item.status = "Pişmiş";
+    if (!item.unit) item.unit = "Adet";
+    if (!item.madeDate) item.madeDate = todayISO();
+  });
   (s.recipes || []).forEach(r => {
     if (!r.category) r.category = guessRecipeCategory(r.name);
   });
@@ -1100,25 +1144,70 @@ function render() {
   else if (currentTab === "register") main.innerHTML = renderRegisterTab();
   else if (currentTab === "recipes") main.innerHTML = renderRecipesTab();
   else if (currentTab === "pantry") main.innerHTML = renderPantryTab();
+  else if (currentTab === "ready") main.innerHTML = renderReadyStockTab();
   refreshIcons();
 }
 
 /* ==================== 1. ORDERS TAB ==================== */
+function getDayTrayCount(dateIso) {
+  return state.orders
+    .filter(o => o.date === dateIso && !o.delivered)
+    .reduce((sum, o) => sum + (o.items || []).reduce((s, it) => s + (it.unit === "Tepsi" || it.unit === "Kalıp" ? Number(it.qty) || 0 : 0), 0), 0);
+}
+
+function setOrderStatusFilter(f) {
+  orderStatusFilter = f;
+  render();
+}
+
+function copyOrderConfirmation(orderId) {
+  const o = state.orders.find(x => x.id === orderId);
+  if (!o) return;
+  const itemsStr = (o.items || []).map(i => `• ${i.qty} ${i.unit} ${i.name}`).join("\n");
+  const text = `Merhaba ${o.customer},\n${formatTRDate(o.date)} tarihli siparişiniz alınmıştır:\n${itemsStr}\nToplam: ${fmtMoney(o.finalTotal)}${o.note ? `\nNot: ${o.note}` : ""}\nAfiyet olsun!`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast("Sipariş onay mesajı kopyalandı")).catch(() => fallbackCopy(text));
+  } else {
+    fallbackCopy(text);
+  }
+}
+
 function renderOrdersTab() {
   const draftTotal = orderDraft.items.reduce((s, it) => s + (Number(it.qty) * Number(it.unitPrice)), 0);
-  const upcoming = [...state.orders].sort((a, b) => a.date.localeCompare(b.date));
+  const limit = Number(state.settings.dailyTrayLimit) || 8;
+  const usedTrays = getDayTrayCount(orderDraft.date);
+  const pct = Math.min(100, Math.round((usedTrays / limit) * 100));
+  const isOver = usedTrays >= limit;
+
+  const pendingCount = state.orders.filter(o => !o.delivered).length;
+  const deliveredCount = state.orders.filter(o => o.delivered).length;
+
+  let list = [...state.orders];
+  if (orderStatusFilter === "pending") list = list.filter(o => !o.delivered);
+  else if (orderStatusFilter === "delivered") list = list.filter(o => o.delivered);
+  list.sort((a, b) => orderStatusFilter === "delivered" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
 
   return `
     <div class="card">
       <div class="card-head">
         <h2 class="card-title"><i data-lucide="plus-circle"></i> Yeni Sipariş</h2>
-        <span class="badge badge-orange">${formatTRDate(orderDraft.date)}</span>
+        <span class="badge ${isOver ? 'badge-red' : 'badge-orange'}">${formatTRDate(orderDraft.date)}</span>
       </div>
 
       <div class="row mb-8">
         <button class="chip ${orderDraft.date === todayISO() ? 'active' : ''}" onclick="setDraftDate('${todayISO()}')">Bugün</button>
         <button class="chip ${orderDraft.date === addDaysISO(1) ? 'active' : ''}" onclick="setDraftDate('${addDaysISO(1)}')">Yarın</button>
         <input type="date" value="${orderDraft.date}" onchange="setDraftDate(this.value)" style="flex:1; padding:6px 9px; font-size:12.5px;" />
+      </div>
+
+      <div class="mb-10" style="background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:8px 10px;">
+        <div class="row-between small">
+          <span class="muted">Seçili Gün Fırın Doluluğu</span>
+          <strong style="color:${isOver ? 'var(--red)' : 'var(--primary-strong)'};">${usedTrays} / ${limit} Tepsi ${isOver ? '(Dolu!)' : ''}</strong>
+        </div>
+        <div class="cap-bar-wrap">
+          <div class="cap-bar-fill ${isOver ? 'over' : ''}" style="width:${pct}%;"></div>
+        </div>
       </div>
 
       <div class="input-icon-wrap">
@@ -1188,9 +1277,22 @@ function renderOrdersTab() {
     <div class="card">
       <div class="card-head">
         <h2 class="card-title"><i data-lucide="list-checks"></i> Kayıtlı Siparişler</h2>
-        <span class="badge badge-orange">${upcoming.length}</span>
+        <span class="badge badge-orange">${list.length}</span>
       </div>
-      ${upcoming.length === 0 ? `<div class="muted">Henüz sipariş yok.</div>` : upcoming.map(o => `
+
+      <div class="filter-scroll mb-10">
+        <button class="chip ${orderStatusFilter==='pending'?'active':''}" onclick="setOrderStatusFilter('pending')">
+          <span>Bekleyen</span><span class="chip-count">${pendingCount}</span>
+        </button>
+        <button class="chip ${orderStatusFilter==='delivered'?'active':''}" onclick="setOrderStatusFilter('delivered')">
+          <span>Teslim Edilen</span><span class="chip-count">${deliveredCount}</span>
+        </button>
+        <button class="chip ${orderStatusFilter==='all'?'active':''}" onclick="setOrderStatusFilter('all')">
+          <span>Tümü</span><span class="chip-count">${state.orders.length}</span>
+        </button>
+      </div>
+
+      ${list.length === 0 ? `<div class="muted" style="text-align:center; padding:10px 0;">Bu filtrede sipariş yok.</div>` : list.map(o => `
         <div class="item-line">
           <div class="row-between">
             <strong style="font-size:14px;">${esc(o.customer)}</strong>
@@ -1203,6 +1305,9 @@ function renderOrdersTab() {
           <div class="row-between mt-10">
             <strong>${fmtMoney(o.finalTotal)}</strong>
             <div class="row">
+              <button class="btn btn-soft btn-icon" onclick="copyOrderConfirmation('${o.id}')" title="Müşteriye Onay Mesajı Kopyala">
+                <i data-lucide="message-square-share"></i>
+              </button>
               <button class="btn btn-ghost btn-sm" onclick="jumpToKitchen('${o.date}')">
                 <i data-lucide="chef-hat"></i> Mutfak
               </button>
@@ -1419,9 +1524,22 @@ function calcRequiredIngredients(orderList) {
   return req;
 }
 
+function calcBatchProduction(orderList) {
+  const map = {};
+  orderList.forEach(o => {
+    (o.items || []).forEach(it => {
+      const key = `${it.name}__${it.unit}`;
+      if (!map[key]) map[key] = { name: it.name, unit: it.unit, qty: 0 };
+      map[key].qty += Number(it.qty) || 0;
+    });
+  });
+  return Object.values(map);
+}
+
 function renderKitchenTab() {
   const dayOrders = state.orders.filter(o => o.date === selectedDate);
   const pendingOrders = dayOrders.filter(o => !o.delivered);
+  const batchList = calcBatchProduction(pendingOrders);
   const reqMap = calcRequiredIngredients(pendingOrders);
   const reqEntries = Object.entries(reqMap);
 
@@ -1439,6 +1557,35 @@ function renderKitchenTab() {
         <button class="chip ${selectedDate===addDaysISO(1)?'active':''}" onclick="selectedDate='${addDaysISO(1)}'; render();">Yarın</button>
       </div>
     </div>
+
+    ${batchList.length ? `
+      <div class="card" style="background:linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%); border-color:#FDBA74;">
+        <div class="card-head">
+          <h2 class="card-title"><i data-lucide="utensils"></i> Toplam Pişecek (Özet)</h2>
+          <span class="badge badge-orange">${pendingOrders.length} sipariş</span>
+        </div>
+        ${batchList.map(b => {
+          const matches = findReadyMatches(b.name);
+          return `
+          <div class="item-line">
+            <div class="row-between">
+              <strong style="font-size:14px;">${esc(b.name)}</strong>
+              <span class="badge badge-orange" style="font-size:12px;">${Number(b.qty.toFixed(2))} ${esc(b.unit)}</span>
+            </div>
+            ${matches.length ? `
+              <div class="row wrap mt-6" style="gap:5px;">
+                ${matches.map(m => `
+                  <span class="badge badge-blue" style="cursor:pointer;" onclick="switchTab('ready')">
+                    Dolapta: ${Number(Number(m.qty).toFixed(1))} ${esc(m.unit)} (${esc(m.location)} • ${esc(m.status)})
+                  </span>
+                `).join("")}
+              </div>
+            ` : ""}
+          </div>
+          `;
+        }).join("")}
+      </div>
+    ` : ""}
 
     ${reqEntries.length ? `
       <div class="card">
@@ -1893,6 +2040,28 @@ function openRecipeEditor(recId) {
   renderRecipeEditorModal();
 }
 
+function buildLiveRecipeCostHTML(r) {
+  const cost = getRecipeCost(r);
+  const price = Number(r.salePrice) || 0;
+  const profit = price - cost;
+  const margin = price > 0 ? Math.round((profit / price) * 100) : 0;
+  return `
+    <div>
+      <div class="small muted">Tahmini Maliyet (+%${state.settings.overheadPercent || 0} gider)</div>
+      <strong style="font-size:14.5px;">${fmtMoney(cost)}</strong>
+    </div>
+    <div style="text-align:right;">
+      <div class="small muted">Net Kâr</div>
+      <span class="badge ${profit >= 0 ? 'badge-green' : 'badge-red'}">${fmtMoney(profit)} (${margin}%)</span>
+    </div>
+  `;
+}
+
+function updateRecipeLiveCost() {
+  const box = document.getElementById("liveRecipeCostBox");
+  if (box && editingRecipe) box.innerHTML = buildLiveRecipeCostHTML(editingRecipe);
+}
+
 function renderRecipeEditorModal() {
   const r = editingRecipe;
   openModal(`
@@ -1914,7 +2083,7 @@ function renderRecipeEditorModal() {
     <div class="row mb-10">
       <div style="flex:1;">
         <label class="small muted">Satış Fiyatı (₺)</label>
-        <input type="number" value="${r.salePrice}" oninput="editingRecipe.salePrice=Number(this.value)||0" />
+        <input type="number" value="${r.salePrice}" oninput="editingRecipe.salePrice=Number(this.value)||0; updateRecipeLiveCost();" />
       </div>
       <div style="flex:1;">
         <label class="small muted">Satış Birimi</label>
@@ -1923,6 +2092,8 @@ function renderRecipeEditorModal() {
         </select>
       </div>
     </div>
+
+    <div class="live-cost-box" id="liveRecipeCostBox">${buildLiveRecipeCostHTML(r)}</div>
 
     <div class="card-title mb-8"><i data-lucide="layers"></i> Malzemeler</div>
     ${r.items.map((it, idx) => {
@@ -1936,7 +2107,7 @@ function renderRecipeEditorModal() {
           <div class="row-between mt-6 wrap">
             <div class="stepper">
               <button onclick="stepRecIng(${idx}, -1)">−</button>
-              <input type="number" step="any" value="${it.qty}" onchange="editingRecipe.items[${idx}].qty=Math.max(0,Number(this.value)||0)" />
+              <input type="number" step="any" value="${it.qty}" onchange="editingRecipe.items[${idx}].qty=Math.max(0,Number(this.value)||0); updateRecipeLiveCost();" />
               <button onclick="stepRecIng(${idx}, 1)">+</button>
             </div>
             <div class="unit-pills">
@@ -2742,6 +2913,353 @@ function fallbackCopy(text) {
   ta.select();
   try { document.execCommand("copy"); showToast("Liste kopyalandı"); } catch (e) { alert(text); }
   document.body.removeChild(ta);
+}
+
+
+/* ==================== 7. READY STOCK (HAZIR DOLAP: POĞAÇA, KURABİYE, BÖREK VB.) ==================== */
+const READY_LOCATIONS = ["Buzluk", "Buzdolabı", "Tezgah"];
+const READY_STATUSES = ["Pişmiş", "Çiğ"];
+const READY_UNITS = ["Adet", "Tepsi", "Kalıp", "kg", "Kutu", "Paket"];
+
+function daysAgoLabel(iso) {
+  if (!iso) return "";
+  const diffMs = new Date(todayISO() + "T00:00:00") - new Date(iso + "T00:00:00");
+  const days = Math.round(diffMs / 86400000);
+  if (days <= 0) return "Bugün";
+  if (days === 1) return "Dün";
+  return `${days} gün önce`;
+}
+
+function readyLocBadgeClass(loc) {
+  if (loc === "Buzluk") return "badge-blue";
+  if (loc === "Buzdolabı") return "badge-green";
+  return "badge-orange";
+}
+
+function findReadyMatches(productName) {
+  const n = trNorm(productName);
+  if (!n || !Array.isArray(state.readyStock)) return [];
+  return state.readyStock.filter(r => {
+    if ((Number(r.qty) || 0) <= 0) return false;
+    const rn = trNorm(r.name);
+    return rn === n || rn.includes(n) || n.includes(rn);
+  });
+}
+
+function setReadyFilter(f) {
+  readyFilter = f;
+  render();
+}
+
+function renderReadyStockTab() {
+  const items = state.readyStock || [];
+  const activeItems = items.filter(i => (Number(i.qty) || 0) > 0);
+  const freezerCount = activeItems.filter(i => i.location === "Buzluk").length;
+  const fridgeCount = activeItems.filter(i => i.location === "Buzdolabı").length;
+
+  const filters = ["Tümü", "Buzluk", "Buzdolabı", "Tezgah", "Pişmiş", "Çiğ"];
+  const counts = {
+    "Tümü": items.length,
+    "Buzluk": items.filter(i => i.location === "Buzluk").length,
+    "Buzdolabı": items.filter(i => i.location === "Buzdolabı").length,
+    "Tezgah": items.filter(i => i.location === "Tezgah").length,
+    "Pişmiş": items.filter(i => i.status === "Pişmiş").length,
+    "Çiğ": items.filter(i => i.status === "Çiğ").length
+  };
+
+  return `
+    <div class="stat-grid">
+      <div class="stat-box">
+        <div class="stat-label"><i data-lucide="snowflake" style="color:var(--blue);"></i> Buzlukta</div>
+        <div class="stat-val" style="color:var(--blue);">${freezerCount} çeşit</div>
+        <div class="stat-sub">Derin dondurucu stoğu</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label"><i data-lucide="refrigerator" style="color:var(--green);"></i> Dolap / Tezgah</div>
+        <div class="stat-val" style="color:var(--green);">${activeItems.length - freezerCount} çeşit</div>
+        <div class="stat-sub">Buzdolabı: ${fridgeCount} • Toplam: ${activeItems.length}</div>
+      </div>
+    </div>
+
+    <div class="row mb-8">
+      <div class="input-icon-wrap" style="flex:1; margin-bottom:0;">
+        <i data-lucide="search"></i>
+        <input type="text" placeholder="Dolapta ara (poğaça, kurabiye)..." value="${esc(searchQueries.ready)}"
+          oninput="searchQueries.ready=this.value; updateReadyListOnly();" />
+      </div>
+      <button class="btn btn-primary" onclick="openReadyStockModal(null)">
+        <i data-lucide="plus"></i> Ekle
+      </button>
+    </div>
+
+    <div class="filter-scroll mb-10">
+      ${filters.map(f => `
+        <button class="chip ${readyFilter===f?'active':''}" onclick="setReadyFilter('${f}')">
+          <span>${f}</span>
+          <span class="chip-count">${counts[f] || 0}</span>
+        </button>
+      `).join("")}
+    </div>
+
+    <div id="readyListContainer">${buildReadyCardsHTML()}</div>
+  `;
+}
+
+function buildReadyCardsHTML() {
+  let list = [...(state.readyStock || [])];
+  if (READY_LOCATIONS.includes(readyFilter)) {
+    list = list.filter(i => i.location === readyFilter);
+  } else if (READY_STATUSES.includes(readyFilter)) {
+    list = list.filter(i => i.status === readyFilter);
+  }
+  list = fuzzyFilter(list, searchQueries.ready, ["name", "location", "status", "note"]);
+
+  // Show stocked items first, then depleted items, sorted by newest madeDate
+  list.sort((a, b) => {
+    const aEmpty = (Number(a.qty) || 0) <= 0 ? 1 : 0;
+    const bEmpty = (Number(b.qty) || 0) <= 0 ? 1 : 0;
+    if (aEmpty !== bEmpty) return aEmpty - bEmpty;
+    return (b.madeDate || "").localeCompare(a.madeDate || "");
+  });
+
+  if (!list.length) {
+    return `
+      <div class="card muted" style="text-align:center; padding:22px 14px;">
+        <div style="margin-bottom:8px;">Dolapta kayıtlı hazır ürün görünmüyor.</div>
+        <button class="btn btn-soft btn-sm" onclick="openReadyStockModal(null)">
+          <i data-lucide="plus"></i> İlk Hazır Ürünü Ekle (Poğaça, Kurabiye vb.)
+        </button>
+      </div>
+    `;
+  }
+
+  return list.map(item => {
+    const q = Number(item.qty) || 0;
+    const isZero = q <= 0;
+    const stepBtns = item.unit === "Adet"
+      ? `<button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', -5)">−5</button>
+         <button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', -1)">−1</button>
+         <button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', 1)">+1</button>
+         <button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', 5)">+5</button>`
+      : item.unit === "kg"
+      ? `<button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', -0.5)">−0.5</button>
+         <button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', 0.5)">+0.5</button>
+         <button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', 1)">+1 kg</button>`
+      : `<button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', -1)">−1</button>
+         <button class="btn btn-ghost btn-sm" onclick="adjustReadyStock('${item.id}', 1)">+1</button>`;
+
+    return `
+      <div class="card" style="${isZero ? 'opacity:0.72;' : ''}">
+        <div class="row-between">
+          <div style="min-width:0;">
+            <strong style="font-size:14.5px;">${esc(item.name)}</strong>
+            <div class="row wrap mt-6" style="gap:5px;">
+              <span class="badge ${readyLocBadgeClass(item.location)}">${esc(item.location)}</span>
+              <span class="badge ${item.status==='Pişmiş' ? 'badge-purple' : 'badge-gray'}">${item.status==='Çiğ' ? 'Çiğ / Pişmeye Hazır' : 'Pişmiş'}</span>
+              ${isZero ? `<span class="badge badge-red">Tükendi</span>` : ""}
+            </div>
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <strong style="font-size:17px; color:${isZero ? 'var(--red)' : 'var(--primary-strong)'};">
+              ${Number(q.toFixed(2))} ${esc(item.unit)}
+            </strong>
+            <div class="small muted">${formatShortDate(item.madeDate)} (${daysAgoLabel(item.madeDate)})</div>
+          </div>
+        </div>
+        ${item.note ? `<div class="small mt-6" style="color:var(--primary-strong); font-weight:600;">Not: ${esc(item.note)}</div>` : ""}
+        <div class="row-between mt-10 wrap">
+          <div class="row wrap" style="gap:5px;">${stepBtns}</div>
+          <div class="row" style="gap:5px;">
+            <button class="btn btn-soft btn-icon" onclick="openReadyStockModal('${item.id}')" title="Düzenle">
+              <i data-lucide="pencil"></i>
+            </button>
+            <button class="btn btn-red btn-icon" onclick="deleteReadyStock('${item.id}')" title="Sil">
+              <i data-lucide="trash-2"></i>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+}
+
+function updateReadyListOnly() {
+  const el = document.getElementById("readyListContainer");
+  if (el) { el.innerHTML = buildReadyCardsHTML(); refreshIcons(); }
+}
+
+function adjustReadyStock(id, delta) {
+  const item = (state.readyStock || []).find(x => x.id === id);
+  if (!item) return;
+  const next = Math.max(0, Number(((Number(item.qty) || 0) + delta).toFixed(2)));
+  item.qty = next;
+  if (delta > 0) item.madeDate = todayISO();
+  saveState();
+  render();
+  if (next === 0) showToast(`${item.name} tükendi olarak işaretlendi`);
+  else showToast(`${item.name}: ${next} ${item.unit}`);
+}
+
+let editingReady = null;
+function openReadyStockModal(itemId) {
+  if (itemId) {
+    const found = (state.readyStock || []).find(x => x.id === itemId);
+    editingReady = found ? JSON.parse(JSON.stringify(found)) : null;
+  } else {
+    const defLoc = READY_LOCATIONS.includes(readyFilter) ? readyFilter : "Buzluk";
+    const defStat = READY_STATUSES.includes(readyFilter) ? readyFilter : "Pişmiş";
+    editingReady = {
+      id: "rdy_" + uid(),
+      isNew: true,
+      name: "",
+      recipeId: "",
+      location: defLoc,
+      status: defStat,
+      qty: 12,
+      unit: "Adet",
+      madeDate: todayISO(),
+      note: "",
+      deductFromPantry: false
+    };
+  }
+  renderReadyStockModal();
+}
+
+function onReadyRecipeSelect(recId) {
+  if (!editingReady) return;
+  editingReady.recipeId = recId;
+  const r = state.recipes.find(x => x.id === recId);
+  if (r) {
+    editingReady.name = r.name;
+    if (READY_UNITS.includes(r.saleUnit)) editingReady.unit = r.saleUnit;
+  }
+  renderReadyStockModal();
+}
+
+function renderReadyStockModal() {
+  const r = editingReady;
+  const isEdit = !r.isNew;
+  openModal(`
+    <div class="card-head">
+      <h2 class="card-title"><i data-lucide="snowflake"></i> ${isEdit ? 'Hazır Ürünü Düzenle' : 'Dolaba Hazır Ürün Ekle'}</h2>
+      <button class="btn btn-ghost btn-sm" onclick="closeModal()">Kapat</button>
+    </div>
+
+    ${!isEdit && state.recipes.length ? `
+      <label class="small muted">Tariflerimden Hızlı Seç (İsteğe bağlı)</label>
+      <select class="mb-8" onchange="onReadyRecipeSelect(this.value)">
+        <option value="">— Kendim yazacağım —</option>
+        ${state.recipes.map(rec => `<option value="${rec.id}" ${r.recipeId===rec.id?'selected':''}>${esc(rec.name)} (${esc(rec.saleUnit)})</option>`).join("")}
+      </select>
+    ` : ""}
+
+    <label class="small muted">Ürün Adı</label>
+    <input type="text" value="${esc(r.name)}" placeholder="Örn: Dereotlu Poğaça, Elmalı Kurabiye"
+      oninput="editingReady.name=this.value" class="mb-8" />
+
+    <label class="small muted">Saklama Yeri</label>
+    <div class="chip-group mb-8 mt-6">
+      ${READY_LOCATIONS.map(loc => `
+        <button type="button" class="chip ${r.location===loc?'active':''}" onclick="editingReady.location='${loc}'; renderReadyStockModal();">${loc}</button>
+      `).join("")}
+    </div>
+
+    <label class="small muted">Pişme Durumu</label>
+    <div class="chip-group mb-8 mt-6">
+      <button type="button" class="chip ${r.status==='Pişmiş'?'active':''}" onclick="editingReady.status='Pişmiş'; renderReadyStockModal();">Pişmiş (Servise Hazır)</button>
+      <button type="button" class="chip ${r.status==='Çiğ'?'active':''}" onclick="editingReady.status='Çiğ'; renderReadyStockModal();">Çiğ (Pişmeye Hazır)</button>
+    </div>
+
+    <div class="row mb-8">
+      <div style="flex:1;">
+        <label class="small muted">Miktar</label>
+        <input type="number" step="any" value="${r.qty}" oninput="editingReady.qty=Number(this.value)||0" />
+      </div>
+      <div style="flex:1;">
+        <label class="small muted">Birim</label>
+        <select onchange="editingReady.unit=this.value">
+          ${READY_UNITS.map(u => `<option value="${u}" ${r.unit===u?'selected':''}>${u}</option>`).join("")}
+        </select>
+      </div>
+    </div>
+
+    <label class="small muted">Yapım / Dolaba Koyma Tarihi</label>
+    <input type="date" value="${r.madeDate}" onchange="editingReady.madeDate=this.value" class="mb-8" />
+
+    <label class="small muted">Not (İsteğe bağlı)</label>
+    <input type="text" value="${esc(r.note)}" placeholder="Örn: Alt raf, susamsız, poşette"
+      oninput="editingReady.note=this.value" class="mb-10" />
+
+    ${!isEdit && r.recipeId ? `
+      <label class="row mb-10" style="background:var(--surface-soft); padding:9px 11px; border-radius:12px; cursor:pointer; font-size:12.5px; font-weight:600;">
+        <input type="checkbox" ${r.deductFromPantry?'checked':''} onchange="editingReady.deductFromPantry=this.checked" style="width:17px; height:17px;" />
+        <span>Bu üretim için malzemeleri kilerden de düş</span>
+      </label>
+    ` : ""}
+
+    <button class="btn btn-primary btn-block" onclick="saveReadyStock()">
+      <i data-lucide="check"></i> ${isEdit ? 'Değişiklikleri Kaydet' : 'Dolaba Ekle'}
+    </button>
+    ${isEdit ? `
+      <button class="btn btn-red btn-block mt-6" onclick="deleteReadyStock('${r.id}', true)">
+        <i data-lucide="trash-2"></i> Bu Kaydı Sil
+      </button>
+    ` : ""}
+  `);
+}
+
+function saveReadyStock() {
+  if (!editingReady || !editingReady.name.trim()) return showToast("Ürün adını yazın");
+  const isNew = !!editingReady.isNew;
+  const cleanItem = {
+    id: editingReady.id,
+    name: editingReady.name.trim(),
+    recipeId: editingReady.recipeId || "",
+    location: editingReady.location || "Buzluk",
+    status: editingReady.status || "Pişmiş",
+    qty: Math.max(0, Number(editingReady.qty) || 0),
+    unit: editingReady.unit || "Adet",
+    madeDate: editingReady.madeDate || todayISO(),
+    note: (editingReady.note || "").trim()
+  };
+
+  if (!Array.isArray(state.readyStock)) state.readyStock = [];
+  const idx = state.readyStock.findIndex(x => x.id === cleanItem.id);
+  if (idx >= 0) state.readyStock[idx] = cleanItem;
+  else state.readyStock.unshift(cleanItem);
+
+  // Optional pantry deduction if newly prepped from a saved recipe
+  if (isNew && editingReady.deductFromPantry && cleanItem.recipeId && cleanItem.qty > 0) {
+    const fakeOrder = [{ items: [{ recipeId: cleanItem.recipeId, qty: cleanItem.qty, unit: cleanItem.unit }] }];
+    const req = calcRequiredIngredients(fakeOrder);
+    Object.entries(req).forEach(([ingId, baseQty]) => {
+      const ing = state.ingredients.find(x => x.id === ingId);
+      if (!ing) return;
+      ing.stock = Math.max(0, (ing.stock || 0) - baseQty);
+      state.movements.unshift({
+        date: new Date().toISOString().slice(0, 16).replace("T"," "),
+        type: "Hazır Stok Üretimi",
+        ingredientName: ing.name,
+        qty: -Math.round(baseQty),
+        unit: ing.baseUnit,
+        note: `${cleanItem.name} (${cleanItem.location})`
+      });
+    });
+  }
+
+  saveState();
+  closeModal();
+  render();
+  showToast(isNew ? "Dolaba eklendi!" : "Hazır stok güncellendi");
+}
+
+function deleteReadyStock(id, fromModal) {
+  if (!confirm("Bu hazır stok kaydını silmek istiyor musunuz?")) return;
+  state.readyStock = (state.readyStock || []).filter(x => x.id !== id);
+  saveState();
+  if (fromModal) closeModal();
+  render();
+  showToast("Kayıt silindi");
 }
 
 /* ==================== BACKUP MODAL ==================== */
