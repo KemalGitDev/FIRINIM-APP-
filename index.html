@@ -725,6 +725,180 @@
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
     }
     #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  
+    /* ==================== VIEW MODE TOGGLE BUTTON ==================== */
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .mode-btn {
+      display: none;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.14s;
+    }
+    .mode-btn:hover {
+      border-color: var(--primary);
+      color: var(--primary-strong);
+      background: var(--primary-soft);
+    }
+    .mode-btn .lucide { width: 14px; height: 14px; }
+
+    @media (min-width: 768px) {
+      .mode-btn { display: inline-flex; }
+    }
+
+    /* ==================== DESKTOP / LAPTOP MODE LAYOUT ==================== */
+    @media (min-width: 768px) {
+      body.desktop-mode {
+        background: var(--bg);
+        align-items: stretch;
+        justify-content: flex-start;
+      }
+      body.desktop-mode #app-shell {
+        width: 100vw;
+        height: 100vh;
+        height: 100dvh;
+        max-height: none;
+        border-radius: 0;
+        box-shadow: none;
+      }
+      body.desktop-mode .rail-backdrop {
+        display: none !important;
+      }
+      body.desktop-mode .rail {
+        position: relative;
+        width: 236px;
+        flex-shrink: 0;
+        box-shadow: none;
+        border-right: 1px solid rgba(255, 255, 255, 0.06);
+        padding: 18px 12px 16px;
+      }
+      body.desktop-mode .rail .brand-trigger,
+      body.desktop-mode .rail .rail-label {
+        opacity: 1;
+        pointer-events: auto;
+      }
+      body.desktop-mode .rail.desktop-collapsed {
+        width: 66px;
+        padding: 18px 9px 16px;
+      }
+      body.desktop-mode .rail.desktop-collapsed .brand-trigger,
+      body.desktop-mode .rail.desktop-collapsed .rail-label {
+        opacity: 0;
+        pointer-events: none;
+      }
+      body.desktop-mode .app-main {
+        margin-left: 0;
+      }
+      body.desktop-mode .topbar {
+        padding: 15px 28px;
+      }
+      body.desktop-mode .page-title {
+        font-size: 20px;
+      }
+      body.desktop-mode .date-pill {
+        font-size: 12.5px;
+        padding: 5px 12px;
+      }
+      body.desktop-mode .mode-btn {
+        font-size: 12.5px;
+        padding: 5px 12px;
+      }
+      body.desktop-mode .content {
+        padding: 22px 28px 36px;
+      }
+
+      /* Desktop container & grid layouts */
+      body.desktop-mode .desk-wrap {
+        max-width: 1280px;
+        margin: 0 auto;
+      }
+      body.desktop-mode .desk-split {
+        max-width: 1280px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: 400px minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      body.desktop-mode .desk-split-cal {
+        max-width: 1280px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(320px, 0.85fr);
+        gap: 20px;
+        align-items: start;
+      }
+      body.desktop-mode .desk-sticky {
+        position: sticky;
+        top: 0;
+      }
+      body.desktop-mode .desk-kitchen-cols {
+        display: grid;
+        grid-template-columns: minmax(320px, 0.92fr) minmax(0, 1.08fr);
+        gap: 20px;
+        align-items: start;
+      }
+      body.desktop-mode .stat-grid.stat-4 {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+      }
+      body.desktop-mode .desk-cards-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
+        gap: 12px;
+        align-items: start;
+      }
+      body.desktop-mode .desk-cards-grid > .card {
+        margin-bottom: 0;
+      }
+      body.desktop-mode .desk-span-all {
+        grid-column: 1 / -1;
+      }
+      body.desktop-mode .cal-day {
+        aspect-ratio: 1.35;
+        font-size: 14px;
+      }
+
+      /* Centered Desktop Dialog Modal */
+      body.desktop-mode .modal-backdrop {
+        align-items: center;
+        padding: 24px;
+      }
+      body.desktop-mode .modal-sheet {
+        max-width: 520px;
+        max-height: 86vh;
+        border-radius: 22px;
+        padding: 20px 22px 22px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+        animation: modalPop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+      }
+      body.desktop-mode .sheet-handle {
+        display: none;
+      }
+      @keyframes modalPop {
+        from { transform: scale(0.96); opacity: 0.4; }
+        to { transform: scale(1); opacity: 1; }
+      }
+
+      body.desktop-mode #toast {
+        left: 50%;
+        bottom: 24px;
+      }
+    }
+
   </style>
 </head>
 <body>
@@ -784,7 +958,12 @@
       <div class="topbar-title-wrap" id="topbarHoldTarget">
         <h1 class="page-title" id="pageTitle">Siparişler</h1>
       </div>
-      <span class="date-pill" id="todayPill"></span>
+      <div class="topbar-right">
+        <button class="mode-btn" id="viewModeBtn" onclick="toggleViewMode()" title="Bilgisayar / Telefon görünümünü değiştir">
+          <i data-lucide="monitor"></i><span id="viewModeLabel">Bilgisayar Modu</span>
+        </button>
+        <span class="date-pill" id="todayPill"></span>
+      </div>
     </header>
 
     <main class="content" id="mainContent"></main>
@@ -915,13 +1094,63 @@ function pantryCatBadgeClass(cat) {
   return "badge-gray";
 }
 
-/* ==================== RAIL CONTROLS ==================== */
+/* ==================== RAIL & VIEW MODE CONTROLS ==================== */
+function isDesktopModeActive() {
+  return document.body.classList.contains("desktop-mode") && window.innerWidth >= 768;
+}
+
 function toggleRail(forceState) {
   const rail = document.getElementById("rail");
   const bd = document.getElementById("railBackdrop");
+  if (isDesktopModeActive()) {
+    // On desktop mode, clicking the panel button collapses/expands the persistent sidebar; passing false (on tab switch) keeps user's sidebar state
+    if (typeof forceState === "boolean") return;
+    rail.classList.toggle("desktop-collapsed");
+    return;
+  }
   const next = typeof forceState === "boolean" ? forceState : !rail.classList.contains("expanded");
   rail.classList.toggle("expanded", next);
   bd.classList.toggle("open", next);
+}
+
+function applyViewMode(mode, savePref) {
+  const isDesk = mode === "desktop";
+  document.body.classList.toggle("desktop-mode", isDesk);
+  const rail = document.getElementById("rail");
+  const bd = document.getElementById("railBackdrop");
+  if (rail) {
+    rail.classList.remove("expanded");
+    if (!isDesk) rail.classList.remove("desktop-collapsed");
+  }
+  if (bd) bd.classList.remove("open");
+
+  const btn = document.getElementById("viewModeBtn");
+  if (btn) {
+    btn.innerHTML = isDesk
+      ? `<i data-lucide="smartphone"></i><span>Telefon Modu</span>`
+      : `<i data-lucide="monitor"></i><span>Bilgisayar Modu</span>`;
+    refreshIcons();
+  }
+  if (savePref) {
+    try { localStorage.setItem("firinim_view_mode", mode); } catch (e) {}
+  }
+}
+
+function toggleViewMode() {
+  const next = document.body.classList.contains("desktop-mode") ? "mobile" : "desktop";
+  applyViewMode(next, true);
+  showToast(next === "desktop" ? "Bilgisayar Modu açıldı" : "Telefon Görünümü açıldı");
+}
+
+function initViewMode() {
+  let saved = null;
+  try { saved = localStorage.getItem("firinim_view_mode"); } catch (e) {}
+  if (saved === "desktop" || saved === "mobile") {
+    applyViewMode(saved, false);
+  } else {
+    // Auto-select desktop UI on laptops/wide screens by default
+    applyViewMode(window.innerWidth >= 900 ? "desktop" : "mobile", false);
+  }
 }
 
 /* ==================== DEFAULT DATA ==================== */
@@ -1188,7 +1417,8 @@ function renderOrdersTab() {
   list.sort((a, b) => orderStatusFilter === "delivered" ? b.date.localeCompare(a.date) : a.date.localeCompare(b.date));
 
   return `
-    <div class="card">
+    <div class="desk-split">
+    <div class="card desk-sticky">
       <div class="card-head">
         <h2 class="card-title"><i data-lucide="plus-circle"></i> Yeni Sipariş</h2>
         <span class="badge ${isOver ? 'badge-red' : 'badge-orange'}">${formatTRDate(orderDraft.date)}</span>
@@ -1318,6 +1548,7 @@ function renderOrdersTab() {
           </div>
         </div>
       `).join("")}
+    </div>
     </div>
   `;
 }
@@ -1466,6 +1697,7 @@ function renderCalendarTab() {
   const nextOrders = nextDate ? state.orders.filter(o => o.date === nextDate && !o.delivered) : [];
 
   return `
+    <div class="desk-split-cal">
     <div class="card">
       <div class="row-between mb-8">
         <button class="btn btn-ghost btn-icon" onclick="changeMonth(-1)"><i data-lucide="chevron-left"></i></button>
@@ -1493,6 +1725,7 @@ function renderCalendarTab() {
           <i data-lucide="chef-hat"></i> Bu Günün Mutfağına Git
         </button>
       ` : `<div class="muted">Yaklaşan bekleyen sipariş görünmüyor.</div>`}
+    </div>
     </div>
   `;
 }
@@ -1544,6 +1777,7 @@ function renderKitchenTab() {
   const reqEntries = Object.entries(reqMap);
 
   return `
+    <div class="desk-wrap">
     <div class="card">
       <div class="row-between mb-8">
         <div>
@@ -1558,6 +1792,8 @@ function renderKitchenTab() {
       </div>
     </div>
 
+    <div class="${(batchList.length || reqEntries.length) ? 'desk-kitchen-cols' : ''}">
+    ${(batchList.length || reqEntries.length) ? '<div>' : ''}
     ${batchList.length ? `
       <div class="card" style="background:linear-gradient(135deg, #FFF7ED 0%, #FFFFFF 100%); border-color:#FDBA74;">
         <div class="card-head">
@@ -1609,6 +1845,7 @@ function renderKitchenTab() {
       </div>
     ` : ""}
 
+    ${(batchList.length || reqEntries.length) ? '</div>' : ''}
     <div class="card">
       <div class="card-head">
         <h2 class="card-title"><i data-lucide="flame"></i> Günün Siparişleri</h2>
@@ -1632,6 +1869,8 @@ function renderKitchenTab() {
           </div>
         </div>
       `).join("")}
+    </div>
+    </div>
     </div>
   `;
 }
@@ -1739,6 +1978,7 @@ function renderRegisterTab() {
   ledger.sort((a, b) => b.date.localeCompare(a.date));
 
   return `
+    <div class="desk-wrap">
     <div class="card" style="padding:12px;">
       <div class="filter-scroll mb-8">
         <button class="chip ${regFilter.period==='day'?'active':''}" onclick="setRegPeriod('day')">Bugün</button>
@@ -1767,7 +2007,7 @@ function renderRegisterTab() {
       `}
     </div>
 
-    <div class="stat-grid">
+    <div class="stat-grid stat-4">
       <div class="stat-box">
         <div class="stat-label"><i data-lucide="arrow-down-left" style="color:var(--green);"></i> Gelir</div>
         <div class="stat-val" style="color:var(--green);">+${fmtMoney(totalIncome)}</div>
@@ -1845,6 +2085,7 @@ function renderRegisterTab() {
           </div>
         `;
       }).join("")}
+    </div>
     </div>
   `;
 }
@@ -1963,6 +2204,7 @@ function renderRecipesTab() {
   });
 
   return `
+    <div class="desk-wrap">
     <div class="row mb-8">
       <div class="input-icon-wrap" style="flex:1; margin-bottom:0;">
         <i data-lucide="search"></i>
@@ -1983,7 +2225,8 @@ function renderRecipesTab() {
       `).join("")}
     </div>
 
-    <div id="recipeListContainer">${buildRecipeCardsHTML()}</div>
+    <div id="recipeListContainer" class="desk-cards-grid">${buildRecipeCardsHTML()}</div>
+    </div>
   `;
 }
 
@@ -1994,7 +2237,7 @@ function buildRecipeCardsHTML() {
   }
   list = fuzzyFilter(list, searchQueries.recipe, ["name", "category"]);
   if (!list.length) {
-    return `<div class="card muted" style="text-align:center;">Bu kategoride tarif bulunamadı.</div>`;
+    return `<div class="card muted desk-span-all" style="text-align:center;">Bu kategoride tarif bulunamadı.</div>`;
   }
   return list.map(r => {
     const cost = getRecipeCost(r);
@@ -2205,6 +2448,7 @@ function renderPantryTab() {
   });
 
   return `
+    <div class="desk-wrap">
     ${alerts.length ? `
       <div class="alert-box">
         <div class="row-between mb-8">
@@ -2254,7 +2498,8 @@ function renderPantryTab() {
       `).join("")}
     </div>
 
-    <div id="pantryListContainer">${buildPantryCardsHTML()}</div>
+    <div id="pantryListContainer" class="desk-cards-grid">${buildPantryCardsHTML()}</div>
+    </div>
   `;
 }
 
@@ -2268,7 +2513,7 @@ function buildPantryCardsHTML() {
   }
   list = fuzzyFilter(list, searchQueries.pantry, ["name", "category"]);
 
-  if (!list.length) return `<div class="card muted" style="text-align:center;">Bu filtrede malzeme bulunamadı.</div>`;
+  if (!list.length) return `<div class="card muted desk-span-all" style="text-align:center;">Bu filtrede malzeme bulunamadı.</div>`;
 
   return list.map(ing => {
     const cat = ing.category || "Diğer";
@@ -2968,6 +3213,7 @@ function renderReadyStockTab() {
   };
 
   return `
+    <div class="desk-wrap">
     <div class="stat-grid">
       <div class="stat-box">
         <div class="stat-label"><i data-lucide="snowflake" style="color:var(--blue);"></i> Buzlukta</div>
@@ -3001,7 +3247,8 @@ function renderReadyStockTab() {
       `).join("")}
     </div>
 
-    <div id="readyListContainer">${buildReadyCardsHTML()}</div>
+    <div id="readyListContainer" class="desk-cards-grid">${buildReadyCardsHTML()}</div>
+    </div>
   `;
 }
 
@@ -3024,7 +3271,7 @@ function buildReadyCardsHTML() {
 
   if (!list.length) {
     return `
-      <div class="card muted" style="text-align:center; padding:22px 14px;">
+      <div class="card muted desk-span-all" style="text-align:center; padding:22px 14px;">
         <div style="margin-bottom:8px;">Dolapta kayıtlı hazır ürün görünmüyor.</div>
         <button class="btn btn-soft btn-sm" onclick="openReadyStockModal(null)">
           <i data-lucide="plus"></i> İlk Hazır Ürünü Ekle (Poğaça, Kurabiye vb.)
@@ -3436,6 +3683,7 @@ function esc(s) {
 }
 
 /* Boot */
+initViewMode();
 loadState();
 refreshIcons();
 </script>
